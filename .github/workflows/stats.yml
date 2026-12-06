@@ -1,0 +1,63 @@
+name: Update stats cards
+
+# Self-hosted github-readme-stats cards: rendered here and committed as static SVGs,
+# so the README never depends on a rate-limited public Vercel instance.
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  cards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Add a PAT (read:user + repo) as the secret GH_STATS_TOKEN to count private contributions.
+      TOKEN: ${{ secrets.GH_STATS_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Stats (dark)
+        uses: stats-organization/github-readme-stats-action@v2
+        with:
+          card: stats
+          options: username=${{ github.repository_owner }}&show_icons=true&hide_border=false&border_radius=12&include_all_commits=true&bg_color=0A101F&border_color=22D3EE&title_color=22D3EE&text_color=CBD5E1&icon_color=A78BFA&ring_color=10B981
+          path: assets/stats/stats-dark.svg
+          token: ${{ env.TOKEN }}
+
+      - name: Stats (light)
+        uses: stats-organization/github-readme-stats-action@v2
+        with:
+          card: stats
+          options: username=${{ github.repository_owner }}&show_icons=true&hide_border=false&border_radius=12&include_all_commits=true&bg_color=FFFFFF&border_color=0891B2&title_color=0891B2&text_color=334155&icon_color=7C3AED&ring_color=059669
+          path: assets/stats/stats-light.svg
+          token: ${{ env.TOKEN }}
+
+      - name: Top languages (dark)
+        uses: stats-organization/github-readme-stats-action@v2
+        with:
+          card: top-langs
+          options: username=${{ github.repository_owner }}&layout=compact&langs_count=8&hide_border=false&border_radius=12&bg_color=0A101F&border_color=22D3EE&title_color=22D3EE&text_color=CBD5E1
+          path: assets/stats/top-langs-dark.svg
+          token: ${{ env.TOKEN }}
+
+      - name: Top languages (light)
+        uses: stats-organization/github-readme-stats-action@v2
+        with:
+          card: top-langs
+          options: username=${{ github.repository_owner }}&layout=compact&langs_count=8&hide_border=false&border_radius=12&bg_color=FFFFFF&border_color=0891B2&title_color=0891B2&text_color=334155
+          path: assets/stats/top-langs-light.svg
+          token: ${{ env.TOKEN }}
+
+      - name: Commit cards
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/stats/*.svg
+          git commit -m "chore: update stats cards" || exit 0
+          git push
