@@ -2,16 +2,15 @@
 """
 Animated terminal banner for the GitHub profile README  ->  assets/dark.svg + assets/light.svg
 
-    python scripts/build_banner.py --photo me.jpg            # your portrait
-    python scripts/build_banner.py --demo                    # synthetic placeholder portrait
+    python scripts/build_banner.py                           # supplied cat art (default)
+    python scripts/build_banner.py --photo me.jpg            # any photo instead
 
 Pipeline
   portrait : crop head+shoulders -> 300x340 -> autocontrast(1) -> contrast 1.3 -> UnsharpMask(3,140)
              -> background segmentation (GrabCut) -> 1-bit Floyd-Steinberg (serpentine)
              -> <path> runs, shape-rendering=crispEdges  (~16k dots, auto-tuned with --target)
-  logos    : React + Node.js traced from their real SVG outlines (simple-icons, rasterised with
-             rsvg-convert); ">" traced from a monospace font glyph.  750 points per logo are placed
-             by k-means (even coverage of the filled shape).
+  shapes   : the supplied Tux outline, a ">" (monospace glyph) and a SQL database icon.  750
+             points per shape are placed by k-means (even coverage).
   travellers: 750 dots, matched logo-to-logo with optimal transport (scipy linear_sum_assignment).
   timing   : intro 3.2 s once, then a 14.2 s loop: portrait 3.0 | 1.3 | logo 2.0 | 1.3 | logo 2.0 |
              1.3 | logo 2.0 | 1.3 -> back to the portrait.  Pure CSS animation, no scripts.
@@ -38,7 +37,7 @@ CENTER = (PX + GW * P / 2, PY + GH * P / 2)
 LOOP, INTRO = 14.2, 3.2
 SEG = [3.0, 1.3, 2.0, 1.3, 2.0, 1.3, 2.0, 1.3]      # sums to LOOP
 N_BANDS, N_GROUPS, N_TRAV, BLOCK = 94, 60, 750, 3
-LOGO_BOX = {"react": 320, "angle": 250, "node": 300}
+LOGO_BOX = {"penguin": 310, "angle": 250, "db": 300}
 
 THEMES = {
     "dark": dict(bg="#0A101F", bar="#101B31", chrome="#22D3EE", portrait="#A78BFA", hi="#C4B5FD",
@@ -51,7 +50,7 @@ PROFILE = dict(
     name="John Henri Claudino dos Santos",
     role="Data Analyst &amp; Software Developer",
     where="São Paulo, Brasil · Tecnologia em Banco de Dados",
-    status="Building + Insights + Development",
+    status="Building + Insights+ Development",
     stack=[
         ("toolchain", "VS Code · Git · Docker · Windows 11 · Antigravity"),
         ("languages", "TypeScript · JavaScript · Python · SQL · Java"),
@@ -66,37 +65,21 @@ PROFILE = dict(
 
 
 # ---------------------------------------------------------------- portrait
-def make_demo():
-    """Synthetic head-and-shoulders (placeholder) -> (RGB image, silhouette mask)."""
-    w, h = 600, 680
-    yy, xx = np.mgrid[0:h, 0:w].astype(float)
-
-    def ell(cx, cy, rx, ry):
-        return ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2
-
-    light = np.array([-0.55, -0.6, 0.58])
-
-    def shade(cx, cy, rx, ry, base):
-        nx, ny = (xx - cx) / rx, (yy - cy) / ry
-        nz = np.sqrt(np.clip(1 - nx ** 2 - ny ** 2, 0, 1))
-        return base * (0.2 + 0.8 * np.clip(nx * light[0] + ny * light[1] + nz * light[2], 0, 1))
-
-    head, neck, sh = ell(300, 245, 105, 135) < 1, (abs(xx - 300) < 50) & (yy > 330) & (yy < 480), ell(300, 770, 310, 260) < 1
-    sil = head | neck | sh
-    img = 30 + 25 * (yy / h)
-    img = np.where(sh, shade(300, 700, 330, 300, 190), img)
-    img = np.where(neck, shade(300, 400, 70, 120, 215), img)
-    img = np.where(head, shade(300, 245, 120, 150, 240), img)
-    img = np.where(head & (yy < 180 + 18 * np.sin(xx / 28)), img * 0.28, img)       # hair
-    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGB")
-    d = ImageDraw.Draw(im)
-    for ex in (262, 338):
-        d.ellipse([ex - 15, 238, ex + 15, 252], fill=(40, 40, 40))
-        d.line([ex - 22, 220, ex + 22, 216 if ex < 300 else 224], fill=(35, 35, 35), width=5)
-    d.polygon([(300, 250), (284, 300), (316, 300)], fill=(150, 150, 150))
-    d.arc([262, 292, 338, 336], 20, 160, fill=(60, 50, 50), width=5)
-    im = im.filter(ImageFilter.GaussianBlur(1.4))
-    return im, Image.fromarray((sil * 255).astype(np.uint8))
+def make_cat():
+    """Read the supplied black cat art and turn its bright contour into a dot mask."""
+    ref = Path(__file__).parent.parent / "assets" / "reference_cat.png"
+    if not ref.exists():
+        raise FileNotFoundError(f"Missing cat reference: {ref}")
+    src = ImageOps.exif_transpose(Image.open(ref)).convert("RGB")
+    # The source is a tall black-on-black illustration; crop away the empty upper area.
+    src = src.crop((0, int(src.height * .27), src.width, src.height))
+    src = ImageOps.fit(src, (GW, GH), method=Image.Resampling.LANCZOS, centering=(.58, .48))
+    gray = ImageOps.autocontrast(ImageOps.grayscale(src), cutoff=1)
+    edges = gray.filter(ImageFilter.FIND_EDGES)
+    # Keep the contour and whiskers visible while excluding the black background.
+    mask = edges.point(lambda v: 255 if v >= 24 else 0).filter(ImageFilter.MaxFilter(3))
+    art = ImageOps.autocontrast(gray, cutoff=1)
+    return art.convert("RGB"), mask
 
 
 def crop_head_shoulders(im, crop):
@@ -185,7 +168,7 @@ def tone_map(im):
 def portrait_bits(tone, mask, invert, target):
     """Dither; the gamma is searched so the dot count lands near `target`."""
     a0 = (1 - tone) if invert else tone
-    lo, hi, best = 0.3, 4.0, None
+    lo, hi, best = 0.3, 14.0, None
     for _ in range(9):
         g = (lo * hi) ** 0.5
         bits = fs_dither((a0 ** g) * mask) & mask         # background hard-cleared
@@ -198,25 +181,52 @@ def portrait_bits(tone, mask, invert, target):
 
 
 # ---------------------------------------------------------------- logos (traced, not drawn)
-def mask_from_svg(svg, size=600):
-    with tempfile.TemporaryDirectory() as t:
-        png = Path(t) / "i.png"
-        subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), str(svg), "-o", str(png)], check=True)
-        return np.asarray(Image.open(png).convert("RGBA"))[..., 3] > 128
-
-
-def mask_from_glyph(ch=">", size=600):
+def _mono_bold(size):
     fonts = ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
              "C:/Windows/Fonts/consolab.ttf", "/System/Library/Fonts/Menlo.ttc"]
     path = next((f for f in fonts if Path(f).exists()), None)
     if path is None:
-        raise SystemExit("no monospace bold font found for the > glyph")
+        raise SystemExit("no monospace bold font found")
+    return ImageFont.truetype(path, size)
+
+
+def mask_from_glyph(ch=">", size=600):
     im = Image.new("L", (size, size), 0)
     d = ImageDraw.Draw(im)
-    f = ImageFont.truetype(path, int(size * 0.9))
+    f = _mono_bold(int(size * 0.9))
     b = d.textbbox((0, 0), ch, font=f)
     d.text(((size - (b[2] - b[0])) / 2 - b[0], (size - (b[3] - b[1])) / 2 - b[1]), ch, fill=255, font=f)
     return np.asarray(im) > 128
+
+
+def penguin_mask(size=600):
+    """Use the actual Tux reference as a line mask for the animated penguin dots."""
+    ref = Path(__file__).parent.parent / "assets" / "reference_tux.png"
+    if not ref.exists():
+        raise FileNotFoundError(f"Missing Tux raster reference: {ref}")
+    im = ImageOps.fit(Image.open(ref).convert("RGB"), (size, size),
+                      method=Image.Resampling.LANCZOS, centering=(.5, .5))
+    gray = ImageOps.grayscale(im)
+    # The supplied SVG is black line art on white. Keep its contours and facial details.
+    lines = gray.point(lambda v: 255 if v < 205 else 0).filter(ImageFilter.MaxFilter(3))
+    return np.asarray(lines) > 127
+
+
+def db_mask(size=600):
+    """Generic SQL database symbol: three stacked tiers + the letters SQL."""
+    m = Image.new("L", (size, size), 0)
+    d = ImageDraw.Draw(m)
+    cx, rx, ry, w, top, bot = 300, 175, 48, 18, 70, 380
+    d.ellipse([cx - rx, top - ry, cx + rx, top + ry], outline=255, width=w)
+    for x in (cx - rx, cx + rx):
+        d.line([(x, top), (x, bot)], fill=255, width=w)
+    for k in (1, 2, 3):
+        y = top + (bot - top) * k // 3
+        d.arc([cx - rx, y - ry, cx + rx, y + ry], 0, 180, fill=255, width=w)
+    f = _mono_bold(150)
+    b = d.textbbox((0, 0), "SQL", font=f)
+    d.text(((size - (b[2] - b[0])) / 2 - b[0], 470 - b[1]), "SQL", fill=255, font=f)
+    return np.asarray(m) > 128
 
 
 def sample_shape(mask, n, box, seed):
@@ -365,7 +375,7 @@ text{{font-family:'JetBrains Mono','Fira Code','SF Mono',Consolas,'DejaVu Sans M
 @keyframes tr{{0%,{a}%{{r:1px}}{b}%,{g}%{{r:1.9px}}100%{{r:1px}}}}
 @media (prefers-reduced-motion:reduce){{*{{animation:none!important}}}}
 """
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="profile.sh -live: John Henri, Data Analyst and Software Developer">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="profile.sh -live: John Henri, Data Analyst and Software Developer, with an animated cat">
 <!-- {dots} portrait dots · {len(p0)} travellers · generated by scripts/build_banner.py ({theme}) -->
 <style>{css}</style>
 <defs>
@@ -379,7 +389,7 @@ text{{font-family:'JetBrains Mono','Fira Code','SF Mono',Consolas,'DejaVu Sans M
 <text x="{W / 2}" y="23.5" text-anchor="middle" class="ttl">profile.sh -live</text>
 <line x1="0" y1="38.5" x2="{W}" y2="38.5" stroke="{T['chrome']}" stroke-opacity=".35"/>
 <rect x="18" y="52" width="468" height="544" rx="6" fill="none" stroke="{T['chrome']}" stroke-opacity=".5"/>
-<text x="30" y="68" class="lbl">portrait.dither</text><text x="474" y="68" text-anchor="end" class="lbl" opacity=".6">{GW}x{GH} · 1-bit</text>
+<text x="30" y="68" class="lbl">cat.dither</text><text x="474" y="68" text-anchor="end" class="lbl" opacity=".6">{GW}x{GH} · 1-bit</text>
 <line x1="504" y1="60" x2="504" y2="590" stroke="{T['chrome']}" stroke-opacity=".18"/>
 <g mask="url(#reveal)"><g class="pg" transform="translate({PX} {PY}) scale({P})" fill="none" stroke="{T['portrait']}" stroke-width="1.12" shape-rendering="crispEdges">{"".join(bands)}</g></g>
 <g class="tg">{"".join(trav)}</g>
@@ -396,27 +406,21 @@ def main():
     ap.add_argument("--photo")
     ap.add_argument("--mask", help="optional subject mask (white = person); skips GrabCut")
     ap.add_argument("--crop", help="x0,y0,x1,y1 crop box in the original photo")
-    ap.add_argument("--demo", action="store_true", help="use a synthetic placeholder portrait")
     ap.add_argument("--target", type=int, default=16000, help="approx. portrait dot count")
-    ap.add_argument("--logos", default=str(Path(__file__).parent / "logos"))
     ap.add_argument("--out", default=str(Path(__file__).parent.parent / "assets"))
     a = ap.parse_args()
 
-    if a.demo:
-        im, m = make_demo()
-        im = im.resize((GW, GH), Image.LANCZOS)
-        mask = np.asarray(m.resize((GW, GH), Image.LANCZOS)) > 127
-    elif a.photo:
+    if a.photo:
         im = ImageOps.exif_transpose(Image.open(a.photo)).convert("RGB")
         im = crop_head_shoulders(im, tuple(map(int, a.crop.split(","))) if a.crop else None).resize((GW, GH), Image.LANCZOS)
         mask = (np.asarray(Image.open(a.mask).convert("L").resize((GW, GH))) > 127) if a.mask else segment(im)
     else:
-        sys.exit("give --photo <file> or --demo")
+        im, m = make_cat()
+        im = im.resize((GW, GH), Image.LANCZOS)
+        mask = np.asarray(m.resize((GW, GH), Image.LANCZOS)) > 127
 
     tone = tone_map(im)
-    logos_dir = Path(a.logos)
-    shapes = [("react", mask_from_svg(logos_dir / "react.svg")), ("angle", mask_from_glyph(">")),
-              ("node", mask_from_svg(logos_dir / "nodedotjs.svg"))]
+    shapes = [("penguin", penguin_mask()), ("angle", mask_from_glyph(">")), ("db", db_mask())]
     logo_pts = [sample_shape(m_, N_TRAV, LOGO_BOX[n], 5 + i) for i, (n, m_) in enumerate(shapes)]
 
     out = Path(a.out)
