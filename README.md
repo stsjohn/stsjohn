@@ -8,7 +8,7 @@
 
 <br><br>
 
-### vibecoding é o futuro e o presente
+### vibecodas né
 <br>
 
 
