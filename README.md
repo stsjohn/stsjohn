@@ -8,14 +8,13 @@
 
 <br><br>
 
-<img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=18&duration=2800&pause=900&color=22D3EE&center=true&vCenter=true&width=720&lines=Dados+que+contam+hist%C3%B3rias.;C%C3%B3digo+que+resolve+problemas.;Building+%2B+Insights+%2B+Development" alt="Dados, código e desenvolvimento">
-
+### vibecoding é o futuro e o presente
 <br>
 
 
 </div>
 
-## 🛠️ Tools
+## 🛠️ stacks
 
 **Linguagens**  
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=111) ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white) ![SQL](https://img.shields.io/badge/SQL-4479A1?style=flat-square&logo=postgresql&logoColor=white) ![Java](https://img.shields.io/badge/Java-ED8B00?style=flat-square&logo=openjdk&logoColor=white)
@@ -28,7 +27,7 @@
 
 <br>
 
-## 📊 Meu painel de código
+## 📊 status
 <br>
 
 <div align="center">
